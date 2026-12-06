@@ -1,3 +1,4 @@
+import ToothReview, { prepareFrames, type FramePreview } from "@/components/ToothReview";
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -56,6 +57,7 @@ export default function DoctorDashboard() {
   const [patientReports, setPatientReports] = useState<Report[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [profileName, setProfileName] = useState("");
+  const [preview, setPreview] = useState<FramePreview | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [showRegisterModal, setShowRegisterModal] = useState(false);
   const [newPatientSurname, setNewPatientSurname] = useState("");
@@ -168,17 +170,22 @@ export default function DoctorDashboard() {
     reader.readAsDataURL(file);
   };
 
-  const analyzeImage = async (imageDataUri: string) => {
+  const analyzeImage = async (imageDataUri: string, reviewed?: { tooth_boxes: FramePreview['boxes']; preview_token: string }) => {
     const session = getSession();
     if (!session || !selectedPatient) return;
     setIsAnalyzing(true);
     try {
+      if (!reviewed) {
+        setPreview(await prepareFrames(imageDataUri));
+        return;
+      }
+
       const url = `/api/v1/analysis/analyze?current_user_id=${encodeURIComponent(session.user_id)}`;
       const response = await client.apiCall.invoke({
         url,
         method: "POST",
         // patient_id lets the backend compare with this patient's previous test.
-        data: { image: imageDataUri, birth_date: selectedPatient.birth_date || undefined, patient_id: selectedPatient.patient_id },
+        data: { ...reviewed, image: imageDataUri, birth_date: selectedPatient.birth_date || undefined, patient_id: selectedPatient.patient_id },
         options: { timeout: 600_000 },
       });
 
@@ -336,6 +343,9 @@ export default function DoctorDashboard() {
       </div>
     );
   }
+
+  if (preview && !isAnalyzing) return <ToothReview preview={preview} cancel={() => setPreview(null)}
+    confirm={boxes => { const current = preview; setPreview(null); void analyzeImage(current.original, { tooth_boxes: boxes, preview_token: current.token }); }} />;
 
   return (
     <div className="min-h-screen bg-gray-50 dark:bg-gray-900 flex flex-col">

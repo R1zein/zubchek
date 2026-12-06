@@ -546,6 +546,23 @@ def _zones_summary(zone_counts: dict) -> Optional[dict]:
     }
 
 
+def preview_enamel(image_uri: str, boxes: dict) -> str:
+    img = _decode_image(image_uri)
+    rgb = np.asarray(img)
+    inside = np.zeros(rgb.shape[:2], dtype=bool)
+    for points in boxes.values():
+        frame = _frame_mask(points, *img.size)
+        if frame:
+            x, y, mask = frame
+            h, w = mask.shape
+            inside[y:y+h, x:x+w] |= mask
+    gains = _enamel_gains(rgb, inside)
+    out = Image.fromarray(np.clip(rgb * gains, 0, 255).astype(np.uint8))
+    buf = io.BytesIO()
+    out.save(buf, format="JPEG", quality=92)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+
+
 def analyze_teeth_in_boxes(
     image_data_uri: str, tooth_boxes: dict, quadrant_boxes: Optional[dict] = None,
     debug: bool = True,

@@ -1,4 +1,7 @@
 import asyncio
+import hashlib
+from typing import Annotated
+from core.auth import create_access_token, decode_access_token, AccessTokenError
 import json
 import logging
 import os
@@ -26,7 +29,13 @@ _ANALYSIS_CONCURRENCY = max(1, int(os.getenv("ANALYSIS_CONCURRENCY", "2")))
 _analysis_sem = asyncio.Semaphore(_ANALYSIS_CONCURRENCY)
 
 
+Coord = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
+Contour = Annotated[list[tuple[Coord, Coord]], Field(min_length=3, max_length=32)]
+
+
 class AnalyzeRequest(BaseModel):
+    tooth_boxes: Optional[dict[str, Contour]] = Field(default=None, max_length=12)
+    preview_token: Optional[str] = Field(default=None, max_length=2048)
     image: str = Field(max_length=20_000_000)  # Base64 data URI of the teeth photo
     birth_date: Optional[str] = None  # Kept for backward compat but not used
     # Doctor analysing for a linked patient: save directly under that patient.
@@ -138,6 +147,31 @@ async def _previous_progress(db: AsyncSession, owner_id: Optional[str], findings
         return None
 
 
+@router.post("/preview")
+async def preview_photo(data: AnalyzeRequest):
+    from services.pixel_analysis import preview_enamel, analyze_teeth_pixels
+    from services.teeth_analysis import locate_teeth
+    async with _analysis_sem:
+        try:
+            px = analyze_teeth_pixels(data.image, debug=False)
+        except (ValueError, OSError):
+            raise HTTPException(422, "Не удалось прочитать изображение.")
+        if px["tooth_coverage_percent"] < 3:
+            raise HTTPException(422, "На фото не обнаружены зубы.")
+        loc = await locate_teeth(data.image)
+        if not loc:
+            raise HTTPException(503, "Не удалось получить контуры. Повторите попытку.")
+        if not loc["is_teeth"]:
+            raise HTTPException(422, "На фото не обнаружены зубы.")
+        boxes = {k: v for k, v in loc["teeth"].items() if v}
+        if not boxes:
+            raise HTTPException(422, "Не удалось выделить коронки. Попробуйте другое фото.")
+        token = create_access_token({"purpose": "tooth_preview",
+                                     "sub": hashlib.sha256(data.image.encode()).hexdigest()},
+                                    expires_minutes=60)
+        return {"image": preview_enamel(data.image, boxes), "boxes": boxes, "token": token}
+
+
 @router.post("/analyze", response_model=AnalyzeResponse)
 async def analyze_photo(
     data: AnalyzeRequest,
@@ -192,16 +226,33 @@ async def analyze_photo(
             # 2b. The model boxes each tooth (yellow) and quadrant (green); then
             #     every tooth box is classified on its own, so nothing outside
             #     the teeth (walls, retractors, lips) counts as clean enamel.
-            loc = await locate_teeth(data.image)
+            reviewed = data.tooth_boxes is not None
+            if reviewed:
+                from services.pixel_analysis import TOOTH_IDS
+                from services.teeth_analysis import _frame_area
+                try:
+                    claims = decode_access_token(data.preview_token or "")
+                except AccessTokenError:
+                    claims = {}
+                if claims.get("purpose") != "tooth_preview" or claims.get("sub") != hashlib.sha256(data.image.encode()).hexdigest():
+                    raise HTTPException(422, "Откройте предпросмотр заново.")
+                if not data.tooth_boxes or any(k not in TOOTH_IDS or not 0 < _frame_area(v) <= 0.25
+                                               for k, v in data.tooth_boxes.items()):
+                    raise HTTPException(422, "Проверьте размеры контуров.")
+                loc = {"is_teeth": True, "valid_teeth": len(data.tooth_boxes), "teeth": data.tooth_boxes, "quadrants": {}}
+            else:
+                loc = await locate_teeth(data.image)
             if loc and not loc["is_teeth"]:
                 return AnalyzeResponse(
                     has_teeth=False, error="no_teeth",
                     message="На фото не обнаружены зубы. Пожалуйста, сфотографируйте зубы крупным планом.",
                 )
-            if loc and loc["valid_teeth"] >= MIN_TOOTH_BOXES:
+            if reviewed or (loc and loc["valid_teeth"] >= MIN_TOOTH_BOXES):
                 try:
                     px = analyze_teeth_in_boxes(data.image, loc["teeth"], loc["quadrants"], debug=False)
                 except Exception as e:
+                    if reviewed:
+                        raise HTTPException(422, "Не удалось рассчитать индекс по указанным контурам.") from e
                     logger.error(f"Per-tooth box analysis failed, using whole photo: {e}")
             else:
                 logger.warning(

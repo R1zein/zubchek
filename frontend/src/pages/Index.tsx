@@ -1,3 +1,4 @@
+import ToothReview, { prepareFrames, type FramePreview } from "@/components/ToothReview";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Camera, Upload, Loader2 } from "lucide-react";
@@ -7,6 +8,7 @@ import { getSession, client } from "@/lib/auth";
 import AppHeader from "@/components/AppHeader";
 
 export default function Index() {
+  const [preview, setPreview] = useState<FramePreview | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [authLoading, setAuthLoading] = useState(true);
   const [user, setUser] = useState<any>(null);
@@ -46,9 +48,14 @@ export default function Index() {
     fileInputRef.current?.click();
   };
 
-  const analyzeImage = async (imageDataUri: string) => {
+  const analyzeImage = async (imageDataUri: string, reviewed?: { tooth_boxes: FramePreview['boxes']; preview_token: string }) => {
     setIsAnalyzing(true);
     try {
+      if (!reviewed) {
+        setPreview(await prepareFrames(imageDataUri));
+        return;
+      }
+
       const session = getSession();
       const url = session
         ? `/api/v1/analysis/analyze?current_user_id=${encodeURIComponent(session.user_id)}`
@@ -56,7 +63,7 @@ export default function Index() {
       const response = await client.apiCall.invoke({
         url,
         method: "POST",
-        data: { image: imageDataUri },
+        data: { ...reviewed, image: imageDataUri },
         options: { timeout: 600_000 },
       });
 
@@ -133,6 +140,9 @@ export default function Index() {
       </div>
     );
   }
+
+  if (preview && !isAnalyzing) return <ToothReview preview={preview} cancel={() => setPreview(null)}
+    confirm={boxes => { const current = preview; setPreview(null); void analyzeImage(current.original, { tooth_boxes: boxes, preview_token: current.token }); }} />;
 
   return (
     <div className="min-h-screen bg-white flex flex-col">
