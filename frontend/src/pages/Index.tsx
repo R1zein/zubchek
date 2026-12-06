@@ -52,8 +52,11 @@ export default function Index() {
     setIsAnalyzing(true);
     try {
       if (!reviewed) {
-        setPreview(await prepareFrames(imageDataUri));
-        return;
+        const frames = await prepareFrames(imageDataUri);
+        if (frames) {
+          setPreview(frames);
+          return;
+        }
       }
 
       const session = getSession();

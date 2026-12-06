@@ -176,8 +176,11 @@ export default function DoctorDashboard() {
     setIsAnalyzing(true);
     try {
       if (!reviewed) {
-        setPreview(await prepareFrames(imageDataUri));
-        return;
+        const frames = await prepareFrames(imageDataUri);
+        if (frames) {
+          setPreview(frames);
+          return;
+        }
       }
 
       const url = `/api/v1/analysis/analyze?current_user_id=${encodeURIComponent(session.user_id)}`;

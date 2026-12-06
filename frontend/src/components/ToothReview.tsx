@@ -8,11 +8,12 @@ type Boxes = Record<string, Point[]>;
 const toothIds = ["1.3","1.2","1.1","2.1","2.2","2.3","4.3","4.2","4.1","3.1","3.2","3.3"];
 export type FramePreview = { image: string; boxes: Boxes; token: string; original: string };
 
-export async function prepareFrames(original: string): Promise<FramePreview> {
+export async function prepareFrames(original: string): Promise<FramePreview | null> {
   const response = await client.apiCall.invoke({
-    url: "/api/v1/analysis/preview", method: "POST",
+    url: "/api/v1/analysis/preview?pixel_fallback=true", method: "POST",
     data: { image: original }, options: { timeout: 600_000 },
   });
+  if (response.data.mode === "pixel_fallback") return null;
   return { ...response.data, original };
 }
 

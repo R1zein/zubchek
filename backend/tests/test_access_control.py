@@ -178,7 +178,13 @@ def test_analysis_saves_patient_atomically_and_anonymous_receipt(client, monkeyp
     client.app.dependency_overrides[get_db] = original_db
     async def unavailable(*a, **k): return None
     monkeypatch.setattr(ta,'locate_teeth',unavailable)
-    assert client.post('/api/v1/analysis/analyze',json={'image':'fake'}).status_code==503
+    preview = client.post('/api/v1/analysis/preview?pixel_fallback=true',json={'image':'fake'})
+    assert preview.json() == {'mode': 'pixel_fallback'}
+    fallback = client.post('/api/v1/analysis/analyze',json={'image':'fake'})
+    assert fallback.status_code == 200
+    assert fallback.json()['analysis_quality'] == 'limited'
+    assert fallback.json()['recommendations'] == ['test']
+    assert fallback.json()['saved']
 
 def test_generated_routes_cannot_bypass_permissions(client):
     from main import app

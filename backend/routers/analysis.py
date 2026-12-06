@@ -148,7 +148,7 @@ async def _previous_progress(db: AsyncSession, owner_id: Optional[str], findings
 
 
 @router.post("/preview")
-async def preview_photo(data: AnalyzeRequest):
+async def preview_photo(data: AnalyzeRequest, pixel_fallback: bool = False):
     from services.pixel_analysis import preview_enamel, analyze_teeth_pixels
     from services.teeth_analysis import locate_teeth
     async with _analysis_sem:
@@ -160,11 +160,15 @@ async def preview_photo(data: AnalyzeRequest):
             raise HTTPException(422, "На фото не обнаружены зубы.")
         loc = await locate_teeth(data.image)
         if not loc:
+            if pixel_fallback:
+                return {"mode": "pixel_fallback"}
             raise HTTPException(503, "Не удалось получить контуры. Повторите попытку.")
         if not loc["is_teeth"]:
             raise HTTPException(422, "На фото не обнаружены зубы.")
         boxes = {k: v for k, v in loc["teeth"].items() if v}
         if not boxes:
+            if pixel_fallback:
+                return {"mode": "pixel_fallback"}
             raise HTTPException(422, "Не удалось выделить коронки. Попробуйте другое фото.")
         token = create_access_token({"purpose": "tooth_preview",
                                      "sub": hashlib.sha256(data.image.encode()).hexdigest()},
@@ -282,9 +286,6 @@ async def analyze_photo(
                 data.image, z["pollution_percentage"], z["risk_level"], z["color_percentages"],
                 teeth=px.get("teeth"), progress=progress, zones=px.get("plaque_zones"),
             )
-            if not loc and rec.get("recommendations_source") != "ai":
-                raise HTTPException(503, "Проверка фото временно недоступна. Повторите анализ позже.")
-
             logger.info(
                 f"analyze gates(LLM): is_teeth={rec.get('is_teeth')} has_dye={rec.get('has_dye')} "
                 f"recs_source={rec.get('recommendations_source')}"
