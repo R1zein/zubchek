@@ -15,7 +15,7 @@
 #   -delete && cp -a frontend-dist.bak-<stamp>/. frontend-dist/`
 set -euo pipefail
 
-SERVER=root@104.171.132.55
+SERVER=${FRONTEND_DEPLOY_SERVER:-root@104.171.132.55}
 export VITE_API_BASE_URL=https://api.zubchek.com
 export VITE_SITE_URL=https://zubchek.com
 export VITE_APP_TITLE=Zubchek
@@ -24,20 +24,25 @@ cd "$(dirname "$0")"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-echo "Building $(git log --oneline -1) ..."
-git archive --format=tar HEAD frontend | tar -x -C "$tmp"
-(
-  cd "$tmp/frontend"
-  CI=true corepack pnpm install --frozen-lockfile >/dev/null
-  corepack pnpm exec vite build >/dev/null
-)
-dist="$tmp/frontend/dist"
+if [[ ${1:-} == --dist ]]; then
+  dist=${2:?Provide a build directory after --dist}
+  shift 2
+else
+  echo "Building $(git log --oneline -1) ..."
+  git archive --format=tar HEAD frontend | tar -x -C "$tmp"
+  (
+    cd "$tmp/frontend"
+    CI=true corepack pnpm install --frozen-lockfile >/dev/null
+    corepack pnpm exec vite build >/dev/null
+  )
+  dist="$tmp/frontend/dist"
+fi
 [ -s "$dist/index.html" ] || { echo "build produced no index.html"; exit 1; }
 bundle=$(grep -oE '/assets/index-[A-Za-z0-9_-]+\.js' "$dist/index.html" | head -1)
 echo "built: $(find "$dist" -type f | wc -l) files, entry $bundle"
 
 tar -C "$dist" -cf "$tmp/dist.tar" .
-ssh -o ServerAliveInterval=15 "$SERVER" "BUNDLE='$bundle' bash -s" < <(
+ssh -o ServerAliveInterval=15 "$@" "$SERVER" "BUNDLE='$bundle' bash -s" < <(
 cat <<'REMOTE'
 set -euo pipefail
 cd /opt/zubchek
