@@ -72,7 +72,7 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Z-Index Section */}
+      {/* ZPI Section */}
       <section className="relative z-10 px-6 sm:px-10 lg:px-16 py-12">
         <div className="max-w-6xl mx-auto">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
@@ -83,11 +83,11 @@ export default function Landing() {
               </div>
               <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-6">
                 <span className="bg-gradient-to-r from-white to-purple-200 bg-clip-text text-transparent">
-                  Индекс Z
+                  ZPI — Zubchek Plaque Index
                 </span>
               </h2>
               <p className="text-gray-400 text-lg leading-relaxed mb-8">
-                Индекс Z — это комплексная оценка состояния гигиены полости рта.
+                ZPI — это комплексная оценка состояния гигиены полости рта.
                 AI анализирует окрашенные зубы и определяет процент налёта на каждом зубе, 
                 учитывая возраст и свежесть отложений по цвету красителя.
               </p>

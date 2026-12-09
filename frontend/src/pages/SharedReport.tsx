@@ -341,7 +341,7 @@ export default function SharedReport() {
           )}
 
           <h3 className="text-lg sm:text-xl font-semibold text-gray-800 dark:text-gray-100 mb-3 sm:mb-4">
-            {lang === "ru" ? "Индекс Z — Результат" : "Z-Index — Result"}
+            {lang === "ru" ? "ZPI — Результат" : "ZPI — Result"}
           </h3>
 
           {/* Main pollution indicator */}
