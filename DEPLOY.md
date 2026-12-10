@@ -82,6 +82,18 @@ curl -sL https://raw.githubusercontent.com/R1zein/zubchek/main/deploy-on-server.
 > сайт целиком отдаст **404**. Поэтому либо чистить содержимое на месте (так
 > делает deploy-frontend.sh), либо после замены обязательно `docker compose restart caddy`.
 
+### Автодеплой фронтенда из GitHub
+
+Workflow **Deploy frontend** запускается при обновлении фронтенда в `main`.
+Для первого запуска добавьте в **Settings → Secrets and variables → Actions**
+секреты `FRONTEND_DEPLOY_SSH_KEY` (SSH-ключ учётной записи для выкладки) и
+`FRONTEND_DEPLOY_KNOWN_HOSTS` (проверенная строка known_hosts для VPS).
+При необходимости задайте переменную `FRONTEND_DEPLOY_SERVER` в формате
+`user@host`. По умолчанию используется адрес из `deploy-frontend.sh`.
+Учётной записи нужен доступ на запись в `/opt/zubchek`, а VPS должен
+принимать SSH-подключения от GitHub Actions. После настройки запустите
+**Actions → Deploy frontend → Run workflow** для ветки `main`.
+
 Ещё: у фронта есть service worker — после деплоя пользователям может
 потребоваться Ctrl+F5.
 

@@ -1,0 +1,58 @@
+name: Deploy frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'deploy-frontend.sh'
+      - '.github/workflows/deploy-frontend.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-frontend
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build frontend
+        env:
+          VITE_API_BASE_URL: https://api.zubchek.com
+          VITE_SITE_URL: https://zubchek.com
+          VITE_APP_TITLE: Zubchek
+        working-directory: frontend
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm run build
+      - name: Deploy to Timeweb
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.FRONTEND_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.FRONTEND_DEPLOY_KNOWN_HOSTS }}
+          FRONTEND_DEPLOY_SERVER: ${{ vars.FRONTEND_DEPLOY_SERVER }}
+        run: |
+          set -euo pipefail
+          : "${DEPLOY_SSH_KEY:?Set FRONTEND_DEPLOY_SSH_KEY in GitHub Actions secrets}"
+          : "${DEPLOY_KNOWN_HOSTS:?Set FRONTEND_DEPLOY_KNOWN_HOSTS in GitHub Actions secrets}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS
+          bash deploy-frontend.sh --dist frontend/dist \
+            -i "$ssh_dir/key" \
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes
