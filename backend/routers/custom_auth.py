@@ -4,15 +4,16 @@ import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
-from sqlalchemy import text
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import get_db
+from models.users_profiles import Users_profiles
 from services.auth_limits import limit_auth
 from services.access import hash_password, verify_password, session_token
 from services.email_codes import issue_code, verify_code
-from services.email_service import send_code_email
+from services.email_service import email_configured, send_code_email
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +51,16 @@ class PatientRequestCodeRequest(BaseModel):
 class PatientVerifyCodeRequest(BaseModel):
     email: str
     code: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class PasswordResetConfirm(PasswordResetRequest):
+    code: str = Field(max_length=6)
+    password: str = Field(min_length=8, max_length=128)
+    password_confirmation: str = Field(min_length=8, max_length=128)
 
 
 class AuthResponse(BaseModel):
@@ -201,6 +212,56 @@ async def login_doctor(data: DoctorLoginRequest, db: AsyncSession = Depends(get_
         full_name=row[1],
         message="Успешный вход",
     )
+
+
+# ---------------------------------------------------------------------------
+# Doctor password recovery
+# ---------------------------------------------------------------------------
+@router.post("/password-reset/request-code", response_model=AuthResponse)
+async def request_password_reset(data: PasswordResetRequest, db: AsyncSession = Depends(get_db)):
+    email = data.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(422, "Введите корректную почту")
+    if not email_configured():
+        raise HTTPException(503, "Отправка кодов временно недоступна")
+
+    account = await lock_verified_doctor(db, email)
+    if account:
+        code = await issue_code(db, email, "doctor_password_reset")
+        await db.commit()
+        await asyncio.to_thread(send_code_email, email, code, "doctor_password_reset")
+    return AuthResponse(success=True, message="Если есть подтверждённый аккаунт, код будет отправлен на почту")
+
+
+async def lock_verified_doctor(db: AsyncSession, email: str) -> str | None:
+    profile = Users_profiles
+    result = await db.execute(
+        select(profile.user_id).where(
+            profile.role == "doctor",
+            profile.email_verified.is_(True),
+            func.lower(func.trim(profile.email)) == email,
+        ).order_by(profile.id).with_for_update()
+    )
+    rows = result.scalars().all()
+    return rows[0] if len(rows) == 1 else None
+
+
+@router.post("/password-reset/confirm", response_model=AuthResponse)
+async def confirm_password_reset(data: PasswordResetConfirm, db: AsyncSession = Depends(get_db)):
+    email = data.email.strip().lower()
+    password = data.password.strip()
+    if len(password) < 8 or password != data.password_confirmation.strip():
+        raise HTTPException(422, "Пароли должны совпадать и содержать не менее 8 символов")
+
+    account = await lock_verified_doctor(db, email)
+    if not account or not await verify_code(db, email, data.code, "doctor_password_reset"):
+        await db.commit()
+        raise HTTPException(400, "Неверный или просроченный код")
+
+    await db.execute(text("UPDATE users_profiles SET password_hash = :password WHERE user_id = :user_id"),
+                     {"password": await asyncio.to_thread(hash_password, password), "user_id": account})
+    await db.commit()
+    return AuthResponse(success=True, message="Пароль обновлён")
 
 
 # ---------------------------------------------------------------------------

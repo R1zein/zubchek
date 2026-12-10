@@ -84,6 +84,9 @@ def send_code_email(to: str, code: str, purpose: str) -> bool:
     if purpose == "doctor_verify":
         subject = "Zubchek — код подтверждения регистрации"
         intro = "Подтвердите вашу почту, чтобы завершить регистрацию врача."
+    elif purpose == "doctor_password_reset":
+        subject = "Zubchek — код восстановления пароля"
+        intro = "Введите этот код на сайте Zubchek, чтобы задать новый пароль."
     else:  # patient_login
         subject = "Zubchek — код для входа"
         intro = "Используйте этот код, чтобы войти в свой аккаунт Zubchek."

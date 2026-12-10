@@ -2,9 +2,10 @@ import asyncio
 import logging
 import secrets
 import string
+from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 
@@ -40,6 +41,49 @@ class PatientInfo(BaseModel):
 
 class DoctorPatientsResponse(BaseModel):
     patients: list
+
+
+class EditPatientRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(min_length=1, max_length=255)
+    birth_date: date | None
+    gender: Literal["male", "female"] | None
+    phone: str | None = Field(max_length=50)
+
+
+@router.put("/patients/{patient_id}")
+async def edit_patient(
+    patient_id: str,
+    data: EditPatientRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if current_user.role != "doctor":
+        raise HTTPException(403, "Только врачи могут редактировать карточки пациентов")
+    full_name = data.full_name.strip()
+    if not full_name or (data.birth_date and data.birth_date > date.today()):
+        raise HTTPException(422, "Проверьте имя и дату рождения")
+
+    result = await db.execute(text("""
+        UPDATE users_profiles AS patient
+        SET full_name = :name, birth_date = :birth_date, gender = :gender, phone = :phone
+        WHERE patient.user_id = :patient_id AND patient.role = 'patient'
+          AND EXISTS (
+              SELECT 1 FROM doctor_patients
+              WHERE user_id = :doctor_id AND patient_id = patient.user_id AND status = 'active'
+          )
+        RETURNING user_id AS patient_id, full_name, birth_date, gender, phone, email
+    """), {
+        "name": full_name, "birth_date": data.birth_date, "gender": data.gender,
+        "phone": (data.phone or "").strip() or None,
+        "patient_id": patient_id, "doctor_id": str(current_user.id),
+    })
+    patient = result.mappings().one_or_none()
+    if patient is None:
+        raise HTTPException(404, "Пациент не найден")
+    await db.commit()
+    return dict(patient)
 
 
 class PatientReportsResponse(BaseModel):

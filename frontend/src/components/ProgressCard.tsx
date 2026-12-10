@@ -82,7 +82,7 @@ export default function ProgressCard({ progress }: { progress?: Progress | null 
       <div className="flex items-center gap-3">
         <Icon className={`h-6 w-6 shrink-0 ${tone.text}`} />
         <p className="text-sm text-gray-700 dark:text-gray-300">
-          {lang === "ru" ? "Индекс налёта" : "Plaque index"}:{" "}
+          {lang === "ru" ? "ZPI" : "ZPI"}:{" "}
           <span className="font-semibold">{pollution_before}%</span>
           {" → "}
           <span className={`font-bold ${tone.text}`}>{pollution_after}%</span>

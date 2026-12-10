@@ -9,6 +9,7 @@ import base64
 import io
 import json
 import logging
+import os
 from pathlib import Path
 from typing import AsyncGenerator, Optional
 
@@ -85,12 +86,40 @@ VOICE_MAP: dict[tuple[str, str], str] = {
 DEFAULT_VOICE = {"male": "Ethan", "female": "Cherry"}
 
 
+def dental_ai_provider() -> str:
+    return os.getenv("DENTAL_AI_PROVIDER", "").strip().lower()
+
+
+def dental_uses_openai() -> bool:
+    return dental_ai_provider() == "openai"
+
+
 class AIHubService:
     """AI Hub service class that wraps AI SDK calls."""
 
-    def __init__(self):
+    def __init__(self, *, dental: bool = False):
         self.client: Optional[AsyncOpenAI] = None
-        if settings.app_ai_base_url and settings.app_ai_key:
+        provider = dental_ai_provider() if dental else ""
+        self.dental_openai = provider == "openai"
+        self.dental_timeweb = provider == "timeweb"
+        if self.dental_openai:
+            key = os.getenv("ZUBCHEK_OPENAI_API_KEY", "").strip()
+            relay = os.getenv("APP_AI_BASE_URL", "").strip().rstrip("/")
+            if not (relay.startswith("https://zubchek-ai.bdnj7916.workers.dev/") and relay.endswith("/v1")):
+                raise ValueError("Dental OpenAI requires the Cloudflare Worker URL in APP_AI_BASE_URL.")
+            if key:
+                self.client = AsyncOpenAI(api_key=key, base_url=relay[:-3] + "/openai/v1",
+                                          timeout=60.0, max_retries=0)
+        elif self.dental_timeweb:
+            key = os.getenv("ZUBCHEK_TIMEWEB_AI_API_KEY", "").strip()
+            if key:
+                self.client = AsyncOpenAI(
+                    api_key=key,
+                    base_url="https://api.timeweb.ai/v1",
+                    timeout=60.0,
+                    max_retries=0,
+                )
+        elif settings.app_ai_base_url and settings.app_ai_key:
             self.client = AsyncOpenAI(
                 api_key=settings.app_ai_key,
                 base_url=settings.app_ai_base_url.rstrip("/"),
@@ -100,6 +129,10 @@ class AIHubService:
     def _require_ai_client(self) -> AsyncOpenAI:
         """Return the configured AI client or raise a configuration error."""
         if not self.client:
+            if self.dental_openai:
+                raise ValueError("Dental OpenAI key is missing.")
+            if self.dental_timeweb:
+                raise ValueError("Dental Timeweb AI Gateway key is missing.")
             raise ValueError("AI service not configured. Set APP_AI_BASE_URL and APP_AI_KEY.")
         return self.client
 
@@ -133,7 +166,11 @@ class AIHubService:
             }
             # Newer Claude models (Opus 4.8 / Sonnet 5, via the OpenAI-compatible
             # endpoint) reject `temperature` with a 400. Only send it when set.
-            if request.temperature is not None:
+            if self.dental_openai:
+                params.pop("max_tokens")
+                params.update(max_completion_tokens=min(request.max_tokens or 4096, 6000),
+                              response_format={"type": "json_object"}, store=False)
+            elif request.temperature is not None:
                 params["temperature"] = request.temperature
 
             response = await client.chat.completions.create(**params)
@@ -162,6 +199,21 @@ class AIHubService:
             )
 
         except Exception as e:
+            if self.dental_openai or self.dental_timeweb:
+                # Record only machine-readable diagnostics, never the response body or relay URL.
+                code = getattr(e, "code", None)
+                response = getattr(e, "response", None)
+                if response is not None:
+                    logger.warning(
+                        "Dental API failure: status=%s code=%s openai_request_id_present=%s type=%s",
+                        response.status_code,
+                        code if isinstance(code, str) and code.isidentifier() and len(code) < 80 else None,
+                        "x-request-id" in response.headers,
+                        response.headers.get("content-type", "").split(";")[0][:80],
+                    )
+                provider_name = "Timeweb AI Gateway" if self.dental_timeweb else "OpenAI"
+                raise RuntimeError(f"Dental {provider_name} request failed ({type(e).__name__}, "
+                                   f"status={getattr(e, 'status_code', None)})") from None
             logger.error(f"gentxt error: {e}")
             raise
 

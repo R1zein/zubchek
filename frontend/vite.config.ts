@@ -47,6 +47,7 @@ export default defineConfig(({ command }) => {
       Sitemap({
         hostname: (process.env.VITE_SITE_URL || 'https://zubchek.com').replace(/\/+$/, ''),
         lastmod: getSitemapLastmod(),
+        exclude: ['/yandex_08d24a765b8fd665'],
         readable: true,
         generateRobotsTxt: true,
       }),
@@ -54,7 +55,7 @@ export default defineConfig(({ command }) => {
         ? vitePrerenderPlugin({
             renderTarget: '#root',
             prerenderScript: path.resolve(__dirname, 'prerender/blog.js'),
-            additionalPrerenderRoutes: blogPrerenderRoutes,
+            additionalPrerenderRoutes: ['/', ...blogPrerenderRoutes],
           })
         : []),
     ],

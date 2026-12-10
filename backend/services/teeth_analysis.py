@@ -5,7 +5,7 @@ import base64
 import io
 import os
 
-from services.aihub import AIHubService
+from services.aihub import AIHubService, dental_ai_provider, dental_uses_openai
 from schemas.aihub import GenTxtRequest, ChatMessage
 
 logger = logging.getLogger(__name__)
@@ -17,6 +17,13 @@ DEFAULT_AI_MODEL = "claude-sonnet-5-5"
 
 def get_ai_model() -> str:
     """Return the configured analysis model, falling back to the default."""
+    if dental_uses_openai():
+        return os.getenv("ZUBCHEK_OPENAI_MODEL") or "gpt-6.1-terra"
+    if dental_ai_provider() == "timeweb":
+        model = os.getenv("ZUBCHEK_TIMEWEB_AI_MODEL", "").strip()
+        if not model:
+            raise ValueError("Set ZUBCHEK_TIMEWEB_AI_MODEL to the Timeweb AI Gateway model ID.")
+        return model
     return os.getenv("APP_AI_MODEL") or DEFAULT_AI_MODEL
 
 
@@ -62,7 +69,7 @@ def compress_image_data_uri(data_uri: str, max_size: int = 1024, quality: int = 
         return data_uri
 
 
-PROMPT_Z_INDEX = """You are a dental hygiene analysis AI specialized in the Z-Index assessment.
+PROMPT_Z_INDEX = """You are a dental hygiene analysis AI specialized in the ZPI assessment.
 
 Analyze the provided dental photo of teeth stained with a disclosing agent (plaque indicator dye).
 
@@ -82,9 +89,9 @@ If the photo does NOT show the front teeth (e.g., only shows molars, side view, 
 STEP 3: Check if a disclosing agent (plaque indicator dye) has been applied. Look for characteristic pink, red, blue, purple, or cyan staining on the teeth surfaces. If the teeth appear natural/clean without ANY visible dye coloring, respond with:
 {"error": "no_dye_detected", "message": "Краситель не обнаружен. Пожалуйста, нанесите специальный краситель-индикатор налёта на зубы и сделайте новое фото."}
 
-=== Z-INDEX ANALYSIS ===
+=== ZPI ANALYSIS ===
 
-If the photo passes ALL validation steps, analyze using the Z-INDEX methodology.
+If the photo passes ALL validation steps, analyze using the ZPI methodology.
 
 You must analyze EACH of the 12 anterior teeth INDIVIDUALLY using quadrant notation:
 - Quadrant 1 (upper left from patient's perspective): 1.1 (central incisor, closest to midline), 1.2 (lateral incisor), 1.3 (canine, farthest from midline)
@@ -159,7 +166,7 @@ def extract_json_block(text: str) -> str:
 
 
 def compute_tooth_z_index(tooth_colors: dict) -> dict:
-    """Compute Z-Index for a single tooth."""
+    """Compute ZPI for a single tooth."""
     white = tooth_colors.get("white", 0)
     purple = tooth_colors.get("purple", 0)
     blue = tooth_colors.get("blue", 0)
@@ -194,7 +201,7 @@ def compute_tooth_z_index(tooth_colors: dict) -> dict:
 
 def compute_z_index(color_percentages: dict) -> dict:
     """
-    Compute Z-Index from overall color percentages.
+    Compute ZPI from overall color percentages.
     
     Formula:
     - White (clean): 0 points per %
@@ -515,14 +522,14 @@ def _progress_recommendation(p: dict) -> tuple[str, str]:
     when_en = f" ({p['days_between']} days ago)" if p.get("days_between") is not None else ""
     b, a = p["pollution_before"], p["pollution_after"]
     if p["trend"] == "improved":
-        ru = f"Есть прогресс: с прошлого теста{when_ru} индекс налёта снизился с {b}% до {a}%."
-        en = f"You are making progress: since your last test{when_en} the plaque index dropped from {b}% to {a}%."
+        ru = f"Есть прогресс: с прошлого теста{when_ru} ZPI снизился с {b}% до {a}%."
+        en = f"You are making progress: since your last test{when_en} ZPI dropped from {b}% to {a}%."
     elif p["trend"] == "worsened":
-        ru = f"С прошлого теста{when_ru} индекс налёта вырос с {b}% до {a}% — гигиена ослабла, к ней стоит вернуться."
-        en = f"Since your last test{when_en} the plaque index rose from {b}% to {a}% — your routine has slipped and needs attention."
+        ru = f"С прошлого теста{when_ru} ZPI вырос с {b}% до {a}% — гигиена ослабла, к ней стоит вернуться."
+        en = f"Since your last test{when_en} ZPI rose from {b}% to {a}% — your routine has slipped and needs attention."
     else:
-        ru = f"С прошлого теста{when_ru} индекс почти не изменился ({b}% → {a}%)."
-        en = f"Since your last test{when_en} the index has barely changed ({b}% → {a}%)."
+        ru = f"С прошлого теста{when_ru} ZPI почти не изменился ({b}% → {a}%)."
+        en = f"Since your last test{when_en} ZPI has barely changed ({b}% → {a}%)."
     if p["improved"]:
         ru += " Заметно чище стало на " + ", ".join(f"{c['ru']} ({c['before']}% → {c['after']}%)" for c in p["improved"]) + " — то, что вы изменили в чистке этих зон, работает."
         en += " Noticeably cleaner: " + ", ".join(f"{c['en']} ({c['before']}% → {c['after']}%)" for c in p["improved"]) + " — whatever you changed there is working."
@@ -887,9 +894,32 @@ _RECS_PROMPT = """Ты — стоматолог-гигиенист. Тебе п�
 {{"is_teeth": true, "has_dye": true, "orthodontic_detected": false, "orthodontic_type": null, "recommendations": ["...", "..."], "recommendations_en": ["...", "..."]}}"""
 
 
+_DEVICE_TYPES = ("брекеты", "элайнеры", "аттачменты", "ретейнер", "пластинка")
+
+_VISION_FINDINGS = """
+В тот же JSON добавь поле devices — массив видимых конструкций. Допустимые значения:
+брекеты, элайнеры, аттачменты, ретейнер, пластинка. Осмотри середину каждой коронки
+на предмет небольших композитных выступов цвета эмали. Ищи объёмный контур и тень,
+одного блика или пятна красителя недостаточно. Аттачменты могут быть видны без капы.
+Если конструкция неразличима, пропусти её. При отсутствии видимых конструкций верни [].
+"""
+
+_TEXT_RECS = """Составь 4–6 рекомендаций по состоянию гигиены полости рта для пациента.
+Данные пиксельного анализа после проверки контуров:
+{facts}
+Распознанные на фото ортодонтические конструкции: {devices}.
+Используй только указанные факты. Не пересчитывай индекс, не ставь диагнозов,
+не придумывай ширину промежутков или причины окрашивания. Начни с наиболее
+окрашенной зоны, объясни пациенту где и как чистить, включи межзубную гигиену
+и повторную проверку. Если обнаружена конструкция, учти особенности ухода.
+Каждый пункт — 2–3 предложения. Верни JSON с двумя массивами строк:
+recommendations на русском и recommendations_en с теми же советами на английском."""
+
+
 async def detect_ortho_and_recommend(
     image_data_uri: str, pollution_pct: int, risk_level: str, color_pct: dict,
     teeth: dict | None = None, progress: dict | None = None, zones: dict | None = None,
+    devices: list[str] | None = None,
 ) -> dict:
     """One vision call: validate the photo, detect orthodontic appliances and
     write personalised hygiene recommendations in Russian and English.
@@ -904,15 +934,17 @@ async def detect_ortho_and_recommend(
     facts = _findings_for_prompt(findings)
     if progress:
         facts += "\n\n" + _progress_for_prompt(progress)
-    prompt = _RECS_PROMPT.format(findings=facts)
-
-    # Aligner attachments are small and tooth-coloured, so keep detail high.
-    compressed = compress_image_data_uri(image_data_uri, max_size=1600, quality=90)
-    request = GenTxtRequest(
-        messages=[ChatMessage(role="user", content=[
+    if devices is not None:
+        content = _TEXT_RECS.format(facts=facts, devices=", ".join(devices) or "не выявлены")
+    else:
+        prompt = _RECS_PROMPT.format(findings=facts)
+        compressed = compress_image_data_uri(image_data_uri, max_size=1600, quality=90)
+        content = [
             {"type": "text", "text": prompt},
             {"type": "image_url", "image_url": {"url": compressed}},
-        ])],
+        ]
+    request = GenTxtRequest(
+        messages=[ChatMessage(role="user", content=content)],
         model=get_ai_model(),
         # Current Claude models think by default and that spends the same
         # budget; 3000 used to truncate the bilingual answer mid-JSON, which
@@ -921,7 +953,7 @@ async def detect_ortho_and_recommend(
     )
 
     payload = None
-    service = AIHubService()
+    service = AIHubService(dental=True)
     for attempt in (1, 2):
         try:
             response = await service.gentxt(request)
@@ -935,17 +967,21 @@ async def detect_ortho_and_recommend(
 
     if payload is None:
         # AI unavailable: don't block (the pixel pre-check already passed) — assume valid.
-        recs, recs_en = build_rule_based_recommendations(findings, risk_level, progress=progress)
+        device_type = ", ".join(devices or []) or None
+        recs, recs_en = build_rule_based_recommendations(findings, risk_level, device_type, progress)
         return {
             "is_teeth": True,
             "has_dye": True,
-            "orthodontic_detected": False,
-            "orthodontic_type": None,
+            "orthodontic_detected": bool(devices),
+            "orthodontic_type": device_type,
             "recommendations": recs,
             "recommendations_en": recs_en,
             "recommendations_source": "rules",
         }
 
+    if devices is not None:
+        payload.update(is_teeth=True, has_dye=True, orthodontic_detected=bool(devices),
+                       orthodontic_type=", ".join(devices) or None)
     is_teeth = bool(payload.get("is_teeth", True))
     ortho_detected = bool(payload.get("orthodontic_detected", False))
     ortho_type = (payload.get("orthodontic_type") or None) if ortho_detected else None
@@ -1103,7 +1139,8 @@ async def locate_teeth(image_data_uri: str) -> dict | None:
 
     request = GenTxtRequest(
         messages=[ChatMessage(role="user", content=[
-            {"type": "text", "text": _LOCATE_PROMPT.format(w=w, h=h)},
+            {"type": "text", "text": _LOCATE_PROMPT.format(w=w, h=h) +
+             (_VISION_FINDINGS if dental_uses_openai() else "")},
             {"type": "image_url", "image_url": {"url": compressed}},
         ])],
         model=get_ai_model(),
@@ -1112,7 +1149,7 @@ async def locate_teeth(image_data_uri: str) -> dict | None:
     )
 
     payload = None
-    service = AIHubService()
+    service = AIHubService(dental=True)
     for attempt in (1, 2):
         try:
             response = await service.gentxt(request)
@@ -1138,6 +1175,10 @@ async def locate_teeth(image_data_uri: str) -> dict | None:
     quadrants = {q: _parse_frame(raw_quads.get(q), w, h) for q in QUADRANT_TEETH}
 
     valid = sum(1 for b in teeth.values() if b)
+    devices = payload.get("devices")
+    if not (dental_uses_openai() and isinstance(devices, list)
+            and all(item in _DEVICE_TYPES for item in devices)):
+        devices = None
     logger.info(f"locate_teeth: {valid}/12 tooth boxes, "
                 f"{sum(1 for b in quadrants.values() if b)}/4 quadrant boxes ({w}x{h})")
     return {
@@ -1145,12 +1186,13 @@ async def locate_teeth(image_data_uri: str) -> dict | None:
         "teeth": teeth,
         "quadrants": quadrants,
         "valid_teeth": valid,
+        "devices": devices,
     }
 
 
 async def analyze_teeth_photo(image_data_uri: str) -> dict:
-    """Analyze a teeth photo using AI multimodal capabilities with Z-Index."""
-    service = AIHubService()
+    """Analyze a teeth photo using AI multimodal capabilities with ZPI."""
+    service = AIHubService(dental=True)
 
     # Compress image to reduce processing time
     compressed_image = compress_image_data_uri(image_data_uri, max_size=1280, quality=75)
@@ -1161,7 +1203,7 @@ async def analyze_teeth_photo(image_data_uri: str) -> dict:
             ChatMessage(
                 role="user",
                 content=[
-                    {"type": "text", "text": "Проанализируй это фото зубов, окрашенных индикатором налёта, по методике Z-Index. Определи процент каждого цвета для каждого зуба отдельно и общий итог."},
+                    {"type": "text", "text": "Проанализируй это фото зубов, окрашенных индикатором налёта, по методике ZPI. Определи процент каждого цвета для каждого зуба отдельно и общий итог."},
                     {"type": "image_url", "image_url": {"url": compressed_image}},
                 ],
             ),
@@ -1219,7 +1261,7 @@ async def analyze_teeth_photo(image_data_uri: str) -> dict:
                 "pollution_percentage": tooth_z["pollution_percentage"],
             }
 
-    # Compute overall Z-Index from ACTUAL per-tooth data (more reliable than AI's overall_color_percentages)
+    # Compute overall ZPI from ACTUAL per-tooth data (more reliable than AI's overall_color_percentages)
     total_white = 0
     total_purple = 0
     total_blue = 0

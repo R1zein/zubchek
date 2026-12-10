@@ -12,6 +12,7 @@ import {
   X,
   UserPlus,
   Search,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -54,6 +55,8 @@ export default function DoctorDashboard() {
   const [loading, setLoading] = useState(true);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedPatient, setSelectedPatient] = useState<Patient | null>(null);
+  const [patientDraft, setPatientDraft] = useState<Patient | null>(null);
+  const [savingPatient, setSavingPatient] = useState(false);
   const [patientReports, setPatientReports] = useState<Report[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [profileName, setProfileName] = useState("");
@@ -372,7 +375,8 @@ export default function DoctorDashboard() {
         {selectedPatient && !isAnalyzing && (
           <div>
             <button
-              onClick={() => { setSelectedPatient(null); setPatientReports([]); }}
+              onClick={() => { setSelectedPatient(null); setPatientDraft(null); setPatientReports([]); }}
+              disabled={savingPatient}
               className="text-purple-600 dark:text-purple-400 text-sm mb-4 flex items-center gap-1 hover:underline"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -395,8 +399,71 @@ export default function DoctorDashboard() {
               </div>
             </div>
 
+            {patientDraft ? (
+              <form className="mb-6 space-y-3 rounded-xl border p-4" onSubmit={async (event) => {
+                event.preventDefault();
+                if (savingPatient || !patientDraft.full_name?.trim()) return;
+                setSavingPatient(true);
+                try {
+                  const response = await client.apiCall.invoke({
+                    url: `/api/v1/invite/patients/${encodeURIComponent(patientDraft.patient_id)}`,
+                    method: "PUT",
+                    data: {
+                      full_name: patientDraft.full_name.trim(),
+                      birth_date: patientDraft.birth_date || null,
+                      gender: patientDraft.gender || null,
+                      phone: patientDraft.phone || null,
+                    },
+                  });
+                  const updated: Patient = response.data;
+                  setPatients((items) => items.map((item) => item.patient_id === updated.patient_id ? updated : item));
+                  setSelectedPatient(updated);
+                  setPatientDraft(null);
+                  toast({ title: lang === "ru" ? "Данные пациента сохранены" : "Patient details saved" });
+                } catch (error) {
+                  const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail;
+                  toast({ title: t("error"), description: typeof detail === "string" ? detail : (lang === "ru" ? "Не удалось сохранить данные" : "Could not save patient details"), variant: "destructive" });
+                } finally {
+                  setSavingPatient(false);
+                }
+              }}>
+                <fieldset disabled={savingPatient} className="space-y-3">
+                  <label className="block text-sm">
+                    {lang === "ru" ? "ФИО" : "Full name"}
+                    <input className="mt-1 block w-full rounded-md border bg-background p-2" required maxLength={255} value={patientDraft.full_name ?? ""} onChange={(e) => setPatientDraft({ ...patientDraft, full_name: e.target.value })} />
+                  </label>
+                  <label className="block text-sm">
+                    {lang === "ru" ? "Дата рождения" : "Date of birth"}
+                    <input className="mt-1 block w-full rounded-md border bg-background p-2" type="date" value={patientDraft.birth_date ?? ""} onChange={(e) => setPatientDraft({ ...patientDraft, birth_date: e.target.value })} />
+                  </label>
+                  <label className="block text-sm">
+                    {lang === "ru" ? "Пол" : "Sex"}
+                    <select className="mt-1 block w-full rounded-md border bg-background p-2" value={patientDraft.gender ?? ""} onChange={(e) => setPatientDraft({ ...patientDraft, gender: e.target.value })}>
+                      <option value="">{lang === "ru" ? "Не указан" : "Not specified"}</option>
+                      <option value="male">{t("male")}</option>
+                      <option value="female">{t("female")}</option>
+                    </select>
+                  </label>
+                  <label className="block text-sm">
+                    {lang === "ru" ? "Телефон" : "Phone"}
+                    <input className="mt-1 block w-full rounded-md border bg-background p-2" type="tel" maxLength={50} value={patientDraft.phone ?? ""} onChange={(e) => setPatientDraft({ ...patientDraft, phone: e.target.value })} />
+                  </label>
+                  <div className="flex gap-2">
+                    <Button type="submit">{lang === "ru" ? "Сохранить" : "Save"}</Button>
+                    <Button type="button" variant="outline" onClick={() => setPatientDraft(null)}>{lang === "ru" ? "Отмена" : "Cancel"}</Button>
+                  </div>
+                </fieldset>
+              </form>
+            ) : (
+              <Button variant="outline" className="mb-4" onClick={() => setPatientDraft(selectedPatient)}>
+                <Pencil className="mr-2 h-4 w-4" />
+                {lang === "ru" ? "Редактировать данные" : "Edit patient details"}
+              </Button>
+            )}
+
             <Button
               onClick={handleFileSelect}
+              disabled={Boolean(patientDraft)}
               className="bg-purple-600 hover:bg-purple-700 text-white w-full py-5 text-base rounded-xl mb-6"
             >
               <Camera className="mr-2 h-5 w-5" />
@@ -437,7 +504,7 @@ export default function DoctorDashboard() {
                         </p>
                         <div className="flex items-center gap-3 mt-1">
                           <span className="text-sm font-medium text-gray-700 dark:text-gray-300">
-                            {lang === "ru" ? "Индекс налёта" : "Dental plaque"}: {report.plaque_percentage ?? "—"}%
+                            {lang === "ru" ? "ZPI" : "Dental plaque"}: {report.plaque_percentage ?? "—"}%
                           </span>
                           <span className={`text-xs px-2 py-0.5 rounded-full ${report.risk_level === "high" ? "bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300" : report.risk_level === "medium" ? "bg-yellow-100 dark:bg-yellow-900/40 text-yellow-700 dark:text-yellow-300" : "bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300"}`}>
                             {report.risk_level === "high" ? t("high_risk") : report.risk_level === "medium" ? t("medium_risk") : t("low_risk")}

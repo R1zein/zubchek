@@ -11,6 +11,8 @@ import {
   verifyDoctorEmail,
   requestPatientCode,
   verifyPatientCode,
+  requestPasswordReset,
+  confirmPasswordReset,
 } from "@/lib/auth";
 import AppHeader from "@/components/AppHeader";
 import { useLanguage } from "@/contexts/LanguageContext";
@@ -22,6 +24,9 @@ export default function RoleSelection() {
   const [clinicPassword, setClinicPassword] = useState("");
   const [userPassword, setUserPassword] = useState("");
   const [email, setEmail] = useState("");
+  const [resetStep, setResetStep] = useState<"email" | "password" | null>(null);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
 
   // Email-code verification step (doctor first-time verify, or patient login).
   const [verifyStep, setVerifyStep] = useState<null | "doctor" | "patient">(null);
@@ -200,6 +205,85 @@ export default function RoleSelection() {
   }
 
   const inputClass = "dark:bg-gray-800 dark:border-gray-700 dark:text-white";
+  const ru = lang === "ru";
+
+  if (resetStep) {
+    const confirming = resetStep === "password";
+    const closeReset = () => {
+      setResetStep(null);
+      setCode("");
+      setNewPassword("");
+      setConfirmPassword("");
+    };
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-900 flex flex-col">
+        <AppHeader />
+        <main className="flex-1 grid place-items-center px-4 py-8">
+          <form className="w-full max-w-md space-y-4" onSubmit={async (event) => {
+            event.preventDefault();
+            if (saving) return;
+            if (confirming && newPassword.trim() !== confirmPassword.trim()) {
+              toast({ title: ru ? "Пароли не совпадают" : "Passwords do not match", variant: "destructive" });
+              return;
+            }
+            setSaving(true);
+            try {
+              if (!confirming) {
+                await requestPasswordReset(email.trim());
+                setResetStep("password");
+              } else {
+                await confirmPasswordReset({
+                  email: email.trim(), code, password: newPassword, password_confirmation: confirmPassword,
+                });
+                closeReset();
+                toast({ title: ru ? "Пароль обновлён. Войдите с новым паролем." : "Password updated. Sign in with your new password." });
+              }
+            } catch (error) {
+              toast({ title: t("error"), description: errText(error, ru ? "Повторите попытку" : "Try again"), variant: "destructive" });
+            } finally {
+              setSaving(false);
+            }
+          }}>
+            <Button type="button" variant="ghost" onClick={closeReset} disabled={saving}>
+              <ArrowLeft className="mr-2 h-4 w-4" />{t("back")}
+            </Button>
+            <h1 className="text-xl font-semibold">{ru ? "Восстановление пароля" : "Reset password"}</h1>
+            {confirming ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  {ru ? `Если аккаунт подтверждён, код придёт на ${email}.` : `If the account is verified, a code will be sent to ${email}.`}
+                </p>
+                <label className="block space-y-1">
+                  <span>{ru ? "Код из письма" : "Email code"}</span>
+                  <Input required inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+                </label>
+                <label className="block space-y-1">
+                  <span>{ru ? "Новый пароль (от 8 символов)" : "New password (at least 8 characters)"}</span>
+                  <Input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+                </label>
+                <label className="block space-y-1">
+                  <span>{ru ? "Повторите новый пароль" : "Confirm new password"}</span>
+                  <Input required type="password" autoComplete="new-password" minLength={8} maxLength={128} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
+                </label>
+                <Button type="button" variant="link" disabled={saving} onClick={() => { setCode(""); setResetStep("email"); }}>
+                  {ru ? "Запросить новый код" : "Request another code"}
+                </Button>
+              </>
+            ) : (
+              <label className="block space-y-1">
+                <span>{t("email_label")}</span>
+                <Input required type="email" autoComplete="email" maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} />
+              </label>
+            )}
+            <Button type="submit" className="w-full" disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {confirming ? (ru ? "Сохранить пароль" : "Save password") : (ru ? "Отправить код" : "Send code")}
+            </Button>
+          </form>
+        </main>
+      </div>
+    );
+  }
 
   // ---- Code entry view ----
   if (verifyStep) {
@@ -350,6 +434,9 @@ export default function RoleSelection() {
               </div>
               <Button onClick={handleDoctorLogin} disabled={saving} className="w-full bg-purple-600 hover:bg-purple-700 text-white py-5 text-lg rounded-xl mt-4">
                 {saving ? <><Loader2 className="mr-2 h-5 w-5 animate-spin" />{t("signing_in")}</> : t("sign_in")}
+              </Button>
+              <Button type="button" variant="link" disabled={saving} onClick={() => { setUserPassword(""); setResetStep("email"); }}>
+                {ru ? "Забыли пароль?" : "Forgot password?"}
               </Button>
             </div>
           )}

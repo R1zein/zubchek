@@ -1,8 +1,5 @@
-# Relay from the RU server to the Anthropic API.
-# api.anthropic.com returns 403 for Russian IPs, so the backend calls this
-# Worker instead and it forwards the request unchanged. A secret path prefix
-# (RELAY_PREFIX) keeps strangers from using it; the Anthropic API key is never
-# stored here — the backend sends it with every request.
+# Timeweb backend relay. After the secret prefix, /openai/v1/ goes to OpenAI
+# and /v1/ goes to Anthropic. The backend supplies each provider's key.
 #
 # Deploy:   npx wrangler deploy
 # Prefix:   npx wrangler secret put RELAY_PREFIX

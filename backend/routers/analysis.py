@@ -171,6 +171,7 @@ async def preview_photo(data: AnalyzeRequest, pixel_fallback: bool = False):
                 return {"mode": "pixel_fallback"}
             raise HTTPException(422, "Не удалось выделить коронки. Попробуйте другое фото.")
         token = create_access_token({"purpose": "tooth_preview",
+                                     "devices": loc.get("devices"),
                                      "sub": hashlib.sha256(data.image.encode()).hexdigest()},
                                     expires_minutes=60)
         return {"image": preview_enamel(data.image, boxes), "boxes": boxes, "token": token}
@@ -182,7 +183,7 @@ async def analyze_photo(
     db: AsyncSession = Depends(get_db),
     current_user: Optional[UserResponse] = Depends(get_optional_user),
 ):
-    """Analyze a teeth photo — deterministic pixel-level Z-Index.
+    """Analyze a teeth photo — deterministic pixel-level ZPI.
 
     The vision model first places a yellow box on each of the 12 anterior
     teeth (green boxes for the quadrants); colour percentages and the index are
@@ -244,6 +245,7 @@ async def analyze_photo(
                                                for k, v in data.tooth_boxes.items()):
                     raise HTTPException(422, "Проверьте размеры контуров.")
                 loc = {"is_teeth": True, "valid_teeth": len(data.tooth_boxes), "teeth": data.tooth_boxes, "quadrants": {}}
+                loc["devices"] = claims.get("devices")
             else:
                 loc = await locate_teeth(data.image)
             if loc and not loc["is_teeth"]:
@@ -271,7 +273,7 @@ async def analyze_photo(
                     message="Краситель не обнаружен. Пожалуйста, нанесите специальный краситель-индикатор налёта на зубы и сделайте новое фото.",
                 )
 
-            # 3. Severity-weighted Z-Index from pixel percentages
+            # 3. Severity-weighted ZPI from pixel percentages
             z = compute_z_index(px["overall_color_percentages"])
 
             # 3b. Change since this person's previous test
@@ -285,6 +287,7 @@ async def analyze_photo(
             rec = await detect_ortho_and_recommend(
                 data.image, z["pollution_percentage"], z["risk_level"], z["color_percentages"],
                 teeth=px.get("teeth"), progress=progress, zones=px.get("plaque_zones"),
+                devices=loc.get("devices") if loc else None,
             )
             logger.info(
                 f"analyze gates(LLM): is_teeth={rec.get('is_teeth')} has_dye={rec.get('has_dye')} "
@@ -414,7 +417,7 @@ async def analyze_pixels(data: AnalyzeRequest, debug: bool = Query(True), boxes:
             res = analyze_teeth_pixels(data.image, debug=debug)
         if boxes:
             res["boxes_found"] = loc["valid_teeth"] if loc else None
-        # Apply the same severity-weighted Z-Index scoring as the LLM path.
+        # Apply the same severity-weighted ZPI scoring as the LLM path.
         res["z_index"] = compute_z_index(res["overall_color_percentages"])
         return res
     except Exception as e:
@@ -524,7 +527,7 @@ Respond ONLY with valid JSON:
         from services.aihub import AIHubService
         from schemas.aihub import GenTxtRequest, ChatMessage
 
-        ai_service = AIHubService()
+        ai_service = AIHubService(dental=True)
 
         messages = [ChatMessage(role="user", content=prompt)]
         if image_data:

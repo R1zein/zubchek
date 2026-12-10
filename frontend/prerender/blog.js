@@ -4,6 +4,7 @@ import { Route, Routes } from 'react-router-dom';
 import { StaticRouter } from 'react-router-dom/server';
 import BlogRoutes from '../src/blog-routes';
 import { getBlogPost, getPostSeoMeta } from '../src/lib/blog';
+import Landing from '../src/pages/Landing';
 
 function getHeadElements(url) {
   if (!url.startsWith('/blog')) {
@@ -158,6 +159,31 @@ function getHeadElements(url) {
 }
 
 export async function prerender({ url }) {
+  if (url === '/') {
+    return {
+      html: renderToString(
+        React.createElement(StaticRouter, { location: url }, React.createElement(Landing)),
+      ),
+      head: {
+        lang: 'ru',
+        elements: new Set([
+          { type: 'link', props: { rel: 'canonical', href: 'https://zubchek.com/' } },
+          {
+            type: 'script',
+            props: { type: 'application/ld+json' },
+            children: JSON.stringify({
+              '@context': 'https://schema.org',
+              '@graph': [
+                { '@type': 'Organization', '@id': 'https://zubchek.com/#organization', name: 'Zubchek', url: 'https://zubchek.com/' },
+                { '@type': 'SoftwareApplication', name: 'Zubchek', url: 'https://zubchek.com/', applicationCategory: 'HealthApplication', operatingSystem: 'Web', publisher: { '@id': 'https://zubchek.com/#organization' } },
+              ],
+            }),
+          },
+        ]),
+      },
+    };
+  }
+
   const html = renderToString(
     React.createElement(
       StaticRouter,

@@ -341,14 +341,14 @@ export default function SharedReport() {
           )}
 
           <h3 className="text-lg sm:text-xl font-semibold text-gray-800 dark:text-gray-100 mb-3 sm:mb-4">
-            {lang === "ru" ? "Индекс Z — Результат" : "Z-Index — Result"}
+            {lang === "ru" ? "ZPI — Результат" : "ZPI — Result"}
           </h3>
 
           {/* Main pollution indicator */}
           <div className="mb-5 sm:mb-6 p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-purple-50 to-purple-100 dark:from-purple-900/30 dark:to-purple-800/20 border border-purple-200 dark:border-purple-700">
             <div className="text-center">
               <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">
-                {lang === "ru" ? "Индекс налёта:" : "Dental plaque index:"}
+                {lang === "ru" ? "ZPI:" : "ZPI:"}
               </p>
               <p className="text-4xl sm:text-5xl font-bold text-purple-700 dark:text-purple-300">
                 {pollutionPct}%
@@ -367,10 +367,10 @@ export default function SharedReport() {
                   : "bg-green-500 text-white"
               }`}>
                 {riskLevel === "high"
-                  ? (lang === "ru" ? "Высокий индекс налёта" : "High dental plaque")
+                  ? (lang === "ru" ? "Высокий ZPI" : "High dental plaque")
                   : riskLevel === "medium"
-                  ? (lang === "ru" ? "Средний индекс налёта" : "Medium dental plaque")
-                  : (lang === "ru" ? "Низкий индекс налёта" : "Low dental plaque")}
+                  ? (lang === "ru" ? "Средний ZPI" : "Medium dental plaque")
+                  : (lang === "ru" ? "Низкий ZPI" : "Low dental plaque")}
               </span>
             </div>
           </div>

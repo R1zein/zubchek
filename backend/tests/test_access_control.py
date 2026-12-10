@@ -60,6 +60,36 @@ def client(tmp_path, monkeypatch):
 def auth(uid):
     return {'Authorization': 'Bearer ' + session_token(uid)}
 
+
+def test_doctor_password_reset_uses_one_time_email_code(client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(custom_auth, "email_configured", lambda: True)
+    monkeypatch.setattr(custom_auth, "send_code_email", lambda *args: sent.append(args) or True)
+    base = "/api/v1/custom-auth"
+    email = "d1@test.example"
+    assert client.post(f"{base}/password-reset/request-code", json={"email": email}).status_code == 200
+    _, code, purpose = sent[0]
+    assert purpose == "doctor_password_reset"
+    data = {"email": email, "code": code, "password": "new-password", "password_confirmation": "wrong-password"}
+    assert client.post(f"{base}/password-reset/confirm", json=data).status_code == 422
+    data["password_confirmation"] = data["password"]
+    assert client.post(f"{base}/password-reset/confirm", json=data).status_code == 200
+    assert client.post(f"{base}/password-reset/confirm", json=data).status_code == 400
+    assert client.post(f"{base}/login", json={"email": email, "password": "old-password"}).status_code == 401
+    assert client.post(f"{base}/login", json={"email": email, "password": "new-password"}).status_code == 200
+
+
+def test_only_linked_doctor_can_edit_demographics(client):
+    url = "/api/v1/invite/patients/p1"
+    body = {"full_name": "Updated name", "birth_date": "2000-01-02", "gender": None, "phone": "+123456"}
+    assert client.put(url, json=body).status_code == 401
+    assert client.put(url, headers=auth("p1"), json=body).status_code == 403
+    assert client.put(url, headers=auth("d2"), json=body).status_code == 404
+    assert client.put(url, headers=auth("d1"), json={**body, "email": "other@test.example"}).status_code == 422
+    edited = client.put(url, headers=auth("d1"), json=body)
+    assert edited.status_code == 200
+    assert edited.json() == {**body, "patient_id": "p1", "email": "p1@test.example"}
+
 def test_numbers_and_spoofed_headers_cannot_read(client):
     for rid in (1,2,3,999):
         r=client.get(f'/api/v1/reports/{rid}?current_user_id=d1', headers={'X-User-Id':'d1','X-User-Role':'doctor'})

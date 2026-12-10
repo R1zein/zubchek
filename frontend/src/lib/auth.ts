@@ -151,6 +151,19 @@ export async function verifyDoctorEmail(params: {
   return result.session;
 }
 
+export async function requestPasswordReset(email: string): Promise<void> {
+  await postAuth("/api/v1/custom-auth/password-reset/request-code", { email });
+}
+
+export async function confirmPasswordReset(params: {
+  email: string;
+  code: string;
+  password: string;
+  password_confirmation: string;
+}): Promise<void> {
+  await postAuth("/api/v1/custom-auth/password-reset/confirm", params);
+}
+
 // ---- Patient: login via emailed code (#4) ----
 
 export async function requestPatientCode(email: string): Promise<void> {

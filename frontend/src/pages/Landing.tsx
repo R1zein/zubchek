@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getSession } from "@/lib/auth";
 import { Activity, BarChart3, FileText, Users, ArrowRight, Sparkles, Shield, Zap } from "lucide-react";
 import Logo from "@/components/Logo";
@@ -30,13 +30,13 @@ export default function Landing() {
       {/* Header */}
       <header className="relative z-10 flex items-center justify-between px-6 sm:px-10 lg:px-16 py-5">
         <Logo size="sm" />
-        <button
-          onClick={() => navigate("/login")}
+        <Link
+          to="/login"
           className="flex items-center gap-2 px-5 py-2.5 rounded-full border border-purple-400/30 text-purple-200 hover:bg-purple-500/20 hover:border-purple-400/60 transition-all duration-300 text-sm font-medium backdrop-blur-sm"
         >
           Войти
           <ArrowRight className="h-4 w-4" />
-        </button>
+        </Link>
       </header>
 
       {/* Hero Section */}
@@ -62,17 +62,17 @@ export default function Landing() {
         </p>
 
         <div className="mt-10 flex flex-col sm:flex-row gap-4">
-          <button
-            onClick={() => navigate("/login")}
+          <Link
+            to="/login"
             className="group px-8 py-4 rounded-xl bg-gradient-to-r from-purple-600 to-violet-600 hover:from-purple-500 hover:to-violet-500 text-white font-semibold text-lg shadow-lg shadow-purple-500/25 hover:shadow-purple-500/40 transition-all duration-300 flex items-center gap-2"
           >
             Начать работу
             <ArrowRight className="h-5 w-5 group-hover:translate-x-1 transition-transform" />
-          </button>
+          </Link>
         </div>
       </section>
 
-      {/* Z-Index Section */}
+      {/* ZPI Section */}
       <section className="relative z-10 px-6 sm:px-10 lg:px-16 py-12">
         <div className="max-w-6xl mx-auto">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
@@ -83,11 +83,11 @@ export default function Landing() {
               </div>
               <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold mb-6">
                 <span className="bg-gradient-to-r from-white to-purple-200 bg-clip-text text-transparent">
-                  Индекс Z
+                  ZPI
                 </span>
               </h2>
               <p className="text-gray-400 text-lg leading-relaxed mb-8">
-                Индекс Z — это комплексная оценка состояния гигиены полости рта.
+                ZPI (Zubchek Plaque Index) — показатель зубного налёта, рассчитанный по фотографии.
                 AI анализирует окрашенные зубы и определяет процент налёта на каждом зубе, 
                 учитывая возраст и свежесть отложений по цвету красителя.
               </p>
@@ -127,13 +127,13 @@ export default function Landing() {
               <div className="absolute inset-0 bg-gradient-to-r from-purple-600/20 to-violet-600/20 rounded-3xl blur-xl" />
               <div className="relative bg-gradient-to-br from-slate-900/80 to-purple-950/80 border border-purple-500/20 rounded-3xl p-8 backdrop-blur-xl">
                 <div className="text-center mb-6">
-                  <p className="text-sm text-gray-400 mb-2">Индекс налёта</p>
+                  <p className="text-sm text-gray-400 mb-2">ZPI</p>
                   <div className="text-6xl font-bold bg-gradient-to-r from-green-400 to-emerald-400 bg-clip-text text-transparent">
                     23%
                   </div>
                   <p className="text-sm text-gray-500 mt-1">Чистота: 77%</p>
                   <div className="mt-3 inline-block px-4 py-1.5 rounded-full bg-green-500/20 border border-green-500/30">
-                    <span className="text-green-400 text-sm font-medium">Низкий индекс налёта</span>
+                    <span className="text-green-400 text-sm font-medium">Низкий ZPI</span>
                   </div>
                 </div>
                 <div className="grid grid-cols-3 gap-3 mt-6">

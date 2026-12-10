@@ -1,5 +1,5 @@
 """
-Pixel-level color analysis for the Z-Index (disclosing-dye plaque scoring).
+Pixel-level color analysis for the ZPI (disclosing-dye plaque scoring).
 
 Unlike the LLM path (which *estimates* color coverage), this classifies every
 tooth-surface pixel into white / purple / blue / light-blue by HSV thresholds
@@ -322,7 +322,7 @@ def analyze_teeth_pixels(image_data_uri: str, debug: bool = True) -> dict:
         "blue": pct(counts["blue"]),
         "light_blue": pct(counts["light_blue"]),
     }
-    # Raw stained area (any dye colour). NOT the Z-Index — the index weights
+    # Raw stained area (any dye colour). NOT the ZPI — the index weights
     # colours by plaque age (see compute_z_index). Kept only as a coverage stat.
     stained_area = color_pct["purple"] + color_pct["blue"] + color_pct["light_blue"]
 
